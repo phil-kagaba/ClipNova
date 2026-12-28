@@ -1,0 +1,25 @@
+{
+  "name": "clipnova",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI video repurposing platform: turn long videos into short-form clips.",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "dev": "concurrently -n api,worker,web -c blue,magenta,green \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w server",
+    "dev:worker": "npm run worker:dev -w server",
+    "dev:web": "npm run dev -w web",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:seed": "npm run db:seed -w server",
+    "build": "npm run build -w web",
+    "test": "npm test -w server",
+    "infra:up": "docker compose up -d postgres redis",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

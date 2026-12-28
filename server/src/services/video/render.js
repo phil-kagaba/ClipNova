@@ -121,6 +121,21 @@ export async function extractAudio(sourcePath, outPath) {
   await ffmpeg(['-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', outPath]);
 }
 
+const MAX_PREVIEW_BITRATE = 8_000_000;
+
+/** True when browsers can already play and stream the stored source, so no proxy encode is needed. */
+export function canPreviewSource(meta, key) {
+  return /\.(mp4|m4v)$/i.test(key || '')
+    && meta.formatName.split(',').includes('mp4')
+    && meta.videoCodec === 'h264' && meta.pixFmt === 'yuv420p'
+    && (!meta.hasAudio || ['aac', 'mp3'].includes(meta.audioCodec))
+    && Math.max(meta.width, meta.height) <= 1920
+    && meta.bitRate > 0 && meta.bitRate <= MAX_PREVIEW_BITRATE;
+}
+
+/** Slow machines encode below real time, so allow 4x the video's length (minimum 1 hour). */
+export const proxyTimeoutMs = (duration) => Math.max(60 * 60_000, Math.round((duration || 0) * 4000));
+
 /**
  * 720p preview proxy for the browser editor. Audio is loudness-normalised (like the final render)
  * so quiet sources are audible in the live preview.
@@ -129,6 +144,6 @@ export async function makeProxy(sourcePath, outPath, onProgress, duration) {
   await ffmpeg(
     ['-i', sourcePath, '-vf', "scale='min(1280,iw)':-2", '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26',
       '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-movflags', '+faststart', outPath],
-    { onProgress: (t) => onProgress?.(duration ? t / duration : 0) },
+    { onProgress: (t) => onProgress?.(duration ? t / duration : 0), timeoutMs: proxyTimeoutMs(duration) },
   );
 }

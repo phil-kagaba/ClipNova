@@ -60,6 +60,10 @@ export async function probe(file) {
     hasVideo: !!video,
     hasAudio: !!audio,
     formatName: json.format?.format_name || '',
+    videoCodec: video?.codec_name || '',
+    audioCodec: audio?.codec_name || '',
+    pixFmt: video?.pix_fmt || '',
+    bitRate: parseInt(json.format?.bit_rate || '0', 10),
     size: parseInt(json.format?.size || '0', 10),
   };
 }

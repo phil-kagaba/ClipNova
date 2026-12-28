@@ -16,7 +16,7 @@
 1. **Validate** (API): URL parsed and checked against SSRF rules, source detected (YouTube / Vimeo / direct), metadata fetched from official endpoints, rights attestation required, quota checked.
 2. **Ingest** (worker): upload → download from storage; direct link → SSRF-safe streamed download with size cap; YouTube/Vimeo → authorized provider (or DEV MOCK synthesis).
 3. **Probe** with ffprobe; re-check minute quota against the real duration.
-4. **Store** the source and a 720p H.264 **preview proxy** (for the browser editor).
+4. **Store** the source and a 720p H.264 **preview proxy** (for the browser editor). MP4 sources that browsers already play (H.264/AAC, ≤ 1920 px, ≤ 8 Mbps) are previewed directly, with no proxy encode.
 5. **Extract audio** (16 kHz mono) → **transcribe** with word timestamps (chunked at 20 min for API limits).
 6. **Analyse**: Claude receives the timestamped transcript and returns ranked clips (start/end, title, description, hashtags, CTA, reason, category, score, highlight words, per-platform copy, thumbnail time) as schema-validated JSON. Server-side fallback models are enabled for refusals.
 7. **Snap boundaries** to transcript segment edges (never cut mid-sentence), enforce min/max duration, drop overlaps.

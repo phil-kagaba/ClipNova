@@ -13,7 +13,7 @@ import { logger } from '../utils/logger.js';
 import { QUEUE_NAME, redis, updateJob } from './index.js';
 import { ingestToFile } from '../services/ingest/index.js';
 import { probe } from '../services/video/ffmpeg.js';
-import { extractAudio, extractThumbnail, makeProxy, renderClip } from '../services/video/render.js';
+import { canPreviewSource, extractAudio, extractThumbnail, makeProxy, renderClip } from '../services/video/render.js';
 import { detectSubject } from '../services/video/subject.js';
 import { transcribe } from '../services/transcription/index.js';
 import { findClips } from '../services/analysis/index.js';
@@ -88,11 +88,24 @@ async function processProject(job) {
     }
     await setProject(projectId, { duration_sec: meta.duration, width: meta.width, height: meta.height, source_key: sourceKey, is_mock_source: isMock });
 
-    await progress('ingesting', 8, 'Creating preview proxy');
-    const proxy = path.join(dir, 'proxy.mp4');
-    await makeProxy(src, proxy, (f) => job.updateProgress(8 + f * 10), meta.duration);
-    const proxyKey = `u/${userId}/p/${projectId}/proxy.mp4`;
-    await storeFile({ key: proxyKey, srcPath: proxy, contentType: 'video/mp4', userId, projectId, kind: 'proxy' });
+    await progress('ingesting', 8, 'Preparing preview');
+    let proxyKey = sourceKey;
+    if (!canPreviewSource(meta, sourceKey)) {
+      const proxy = path.join(dir, 'proxy.mp4');
+      let shown = -1;
+      let saving = Promise.resolve();
+      await makeProxy(src, proxy, (f) => {
+        const pct = Math.floor(Math.min(1, f) * 100);
+        if (pct <= shown) return; // ffmpeg reports several times a second; save whole percents only
+        shown = pct;
+        saving = saving
+          .then(() => progress('ingesting', 8 + pct / 10, `Creating preview proxy (${pct}%)`))
+          .catch((e) => logger.warn({ err: e }, 'progress update failed'));
+      }, meta.duration);
+      await saving; // a late write must not overwrite the next step's status
+      proxyKey = `u/${userId}/p/${projectId}/proxy.mp4`;
+      await storeFile({ key: proxyKey, srcPath: proxy, contentType: 'video/mp4', userId, projectId, kind: 'proxy' });
+    }
     await setProject(projectId, { proxy_key: proxyKey });
 
     // 2. Transcribe
@@ -254,7 +267,8 @@ const handlers = { process_project: processProject, export_clip: exportClip, pub
 
 async function onFailed(job, err) {
   if (!job) return;
-  const final = job.attemptsMade >= (job.opts.attempts || 1);
+  // BullMQ never retries UnrecoverableError (e.g. a job that stalled too often), whatever attempts are left.
+  const final = err.name === 'UnrecoverableError' || job.attemptsMade >= (job.opts.attempts || 1);
   logger.error({ err, job: job.name, id: job.id, final }, 'job failed');
   if (!final) return;
   const { jobRowId, projectId, refId } = job.data;
@@ -274,7 +288,7 @@ export function startWorker() {
       await updateJob(job.data.jobRowId, { status: 'completed', progress: 100, step: 'Done' });
       return result;
     },
-    { connection: redis(), concurrency: env.workerConcurrency, lockDuration: 120_000 },
+    { connection: redis(), concurrency: env.workerConcurrency, lockDuration: 120_000, maxStalledCount: 3 },
   );
   worker.on('failed', (job, err) => onFailed(job, err).catch((e) => logger.error(e)));
   worker.on('ready', () => logger.info(`worker ready (concurrency ${env.workerConcurrency})`));
